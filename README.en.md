@@ -103,7 +103,8 @@ If an application configured in Magisk DenyList has module mount isolation enabl
 
 **Recommendations**:
 - Verify whether the affected app is added to the DenyList.
-- Adjust mount isolation settings if necessary, or consider using companion tools like [FontLoader](https://github.com/JingMatrix/FontLoader).
+- Check whether module mount isolation is enabled and adjust the relevant settings if necessary.
+- [FontLoader](https://github.com/JingMatrix/FontLoader) may help with certain legacy font-loading compatibility issues, but it does not resolve module mounts being hidden by DenyList.
 
 ### Coexisting with Other Font Modules
 - UFS automatically resolves conflicts with other font modules and creates backups where necessary.

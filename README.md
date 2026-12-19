@@ -102,8 +102,9 @@ role<TAB>font filename<TAB>protect<TAB>remove
 若某个被加入 DenyList 的应用开启了「模块挂载隔离（Mount Isolation）」，Magisk 会在该应用的挂载空间内隐藏模块文件。这可能导致该 App 读取到了系统的字体配置文件，却无法访问模块内的字体文件，进而产生**缺字、乱码或启动闪退**。
 
 **排查建议**：
-1. 检查异常应用是否加入了 DenyList。
-2. 尝试临时调整隔离策略或使用 [FontLoader](https://github.com/JingMatrix/FontLoader) 等辅助方案。
+- 检查异常应用是否加入了 DenyList。
+- 检查是否启用了模块挂载隔离，并根据需要调整相关设置。
+- [FontLoader](https://github.com/JingMatrix/FontLoader) 可用于处理部分传统字体加载兼容性问题，但不能解决 DenyList 导致的模块挂载隐藏问题。
 
 ### 其它字体模块冲突
 - UFS 会自动检测并与其它字体模块共存。在发生冲突时，UFS 会自动备份冲突文件。

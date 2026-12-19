@@ -4,40 +4,40 @@
   <unicode hex="191AE"/>
   <outline>
     <contour>
-      <point x="110" y="720" type="line"/>
-      <point x="890" y="720" type="line"/>
-      <point x="890" y="660" type="line"/>
-      <point x="110" y="660" type="line"/>
+      <point x="90" y="767" type="line"/>
+      <point x="90" y="693" type="line"/>
+      <point x="918" y="693" type="line"/>
+      <point x="918" y="767" type="line"/>
     </contour>
     <contour>
-      <point x="540" y="720" type="line"/>
-      <point x="540" y="-25" type="line"/>
-      <point x="480" y="-25" type="line"/>
-      <point x="480" y="720" type="line"/>
+      <point x="523" y="426" type="line"/>
+      <point x="523" y="353" type="line"/>
+      <point x="878" y="353" type="line"/>
+      <point x="878" y="426" type="line"/>
     </contour>
     <contour>
-      <point x="480" y="395" type="line"/>
-      <point x="835" y="395" type="line"/>
-      <point x="835" y="335" type="line"/>
-      <point x="480" y="335" type="line"/>
+      <point x="119" y="38" type="line"/>
+      <point x="119" y="-35" type="line"/>
+      <point x="951" y="-35" type="line"/>
+      <point x="951" y="38" type="line"/>
     </contour>
     <contour>
-      <point x="195" y="480" type="line"/>
-      <point x="195" y="-45" type="line"/>
-      <point x="135" y="-45" type="line"/>
-      <point x="135" y="480" type="line"/>
+      <point x="459" y="740" type="line"/>
+      <point x="459" y="2" type="line"/>
+      <point x="537" y="2" type="line"/>
+      <point x="537" y="740" type="line"/>
     </contour>
     <contour>
-      <point x="135" y="30" type="line"/>
-      <point x="930" y="30" type="line"/>
-      <point x="930" y="-30" type="line"/>
-      <point x="135" y="-30" type="line"/>
+      <point x="119" y="510" type="line"/>
+      <point x="119" y="-1" type="line"/>
+      <point x="196" y="-1" type="line"/>
+      <point x="196" y="510" type="line"/>
     </contour>
   </outline>
   <lib>
     <dict>
       <key>public.markColor</key>
-      <string>1,0.6,0.8,1</string>
+      <string>1,0.8,0,1</string>
     </dict>
   </lib>
 </glyph>
