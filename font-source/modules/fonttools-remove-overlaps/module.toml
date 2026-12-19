@@ -1,0 +1,7 @@
+schema = 1
+id = "fonttools-remove-overlaps"
+version = "1.0.0"
+description = "使用 FontTools 和 Skia PathOps 合并重叠轮廓"
+runtime = "python"
+entrypoint = "run.py"
+timeout_seconds = 600

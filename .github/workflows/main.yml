@@ -78,13 +78,17 @@ jobs:
         run: |
           python3 -m compileall -q tools/python
           python3 tools/python/validate_repository.py
-          python3 -m unittest discover -s tests/python -p 'test_*.py'
+          python3 tools/python/font_modules.py validate
+          python3 -m venv "$RUNNER_TEMP/quality"
+          py="$RUNNER_TEMP/quality/bin/python"
+          "$py" -m pip install --only-binary=:all: -r tools/python/requirements-font-processing.txt
+          "$py" -m unittest discover -s tests/python -p 'test_*.py'
 
   build:
     name: Build — ${{ matrix.variant.label }}
     needs: [prepare, quality]
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -93,10 +97,37 @@ jobs:
       - name: Create build directories
         run: mkdir -p "${{ env.MODULE_BIN_DIR }}" "${{ env.BUILD_DIR }}" "$(dirname "${{ env.UPDATE_BIN }}")"
 
-      - name: Prepare current upstream font snapshot
+      - name: Prepare font processing runtimes
+        shell: bash
         run: |
-          python3 tools/python/prepare_fonts.py \
-            --variant "${{ matrix.variant.name }}" \
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y fontforge python3-fontforge python3-venv
+          /usr/bin/python3 -c 'import fontforge; print(fontforge.version())'
+          cat > "$RUNNER_TEMP/probe.py" <<'PY'
+          import fontforge, sys
+          assert sys.argv[1:] == ["--input", "in a", "--output", "out", "--options-json", "options.json"]
+          print(fontforge.version())
+          PY
+          fontforge -lang=py -script "$RUNNER_TEMP/probe.py" --input "in a" --output out --options-json options.json
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/font-base"
+          py="$RUNNER_TEMP/font-base/bin/python"
+          "$py" -m pip install -r tools/python/requirements-font-processing.txt
+          "$py" -c 'import fontTools, pathops; print(fontTools.__version__, pathops.__version__)'
+
+      - name: Prepare current upstream font snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/font-base/bin/python"
+          env_dir="$RUNNER_TEMP/font-env"
+          variant="${{ matrix.variant.name }}"
+          "$py" -m unittest discover -s tests/python -p 'test_font_modules.py' -k test_fontforge
+          "$py" tools/python/font_modules.py plan --variant "$variant"
+          "$py" tools/python/font_modules.py install --variant "$variant" --env-dir "$env_dir"
+          "$py" tools/python/font_modules.py test --variant "$variant" --env-dir "$env_dir"
+          "$py" tools/python/prepare_fonts.py \
+            --variant "$variant" --env-dir "$env_dir" \
             --font-dir "${{ env.FONT_DIR }}" \
             --licenses-output "${{ env.MODULE_DIR }}/META-INF/licenses"
 
@@ -180,9 +211,8 @@ jobs:
         run: |
           report="${{ env.BUILD_DIR }}/unicode-coverage-${{ matrix.variant.name }}.txt"
           ucd="${RUNNER_TEMP}/UnicodeData.txt"
-          if python3 -m pip install --disable-pip-version-check -q fonttools \
-             && curl --fail --silent --show-error --location --retry 3 "${{ needs.prepare.outputs.unicode_data_url }}" -o "$ucd"; then
-            python3 tools/python/check_fonts_unicode.py "$ucd" "${{ env.FONT_DIR }}"/* \
+          if curl --fail --silent --show-error --location --retry 3 "${{ needs.prepare.outputs.unicode_data_url }}" -o "$ucd"; then
+            "$RUNNER_TEMP/font-base/bin/python" tools/python/check_fonts_unicode.py "$ucd" "${{ env.FONT_DIR }}"/* \
               --font-policy module/config/font-policy.tsv \
               --warn-only --github-warning --lang en | tee "$report"
           else
@@ -197,7 +227,8 @@ jobs:
           cp README.en.md "${{ env.MODULE_DIR }}/README.en.md"
 
       - name: Validate built module assets
-        run: python3 tools/python/validate_module.py --module "${{ env.MODULE_DIR }}"
+        run: |
+          "$RUNNER_TEMP/font-base/bin/python" tools/python/validate_module.py --module "${{ env.MODULE_DIR }}"
 
       - name: Package module and reports
         run: |

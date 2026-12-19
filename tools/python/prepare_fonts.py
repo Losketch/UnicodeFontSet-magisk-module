@@ -4,114 +4,20 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import os
 import re
-import sys
+import tempfile
 import time
-import tomllib
+import urllib.parse
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse
 
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SOURCES = ROOT / "font-source/font-sources.toml"
-VALID_VARIANTS = {"all", "colrv1", "cbdt"}
-VALID_ACQUISITIONS = {"local", "direct", "google-css"}
-
-
-@dataclass(frozen=True)
-class FontSource:
-    file: str
-    acquisition: str
-    source_location: str
-    variant: str = "all"
-    license: str | None = None
+from font_modules import Plan, make_plan, process_font, trace
+from font_sources import DEFAULT_SOURCES, ROOT, FontSource, read_sources, select_sources
 
 
 def warn(message: str) -> None:
     print(f"::warning title=Font licensing::{message}")
-
-
-def _required_string(item: dict[str, object], key: str, index: int) -> str:
-    value = item.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise SystemExit(f"font-source/font-sources.toml: fonts[{index}] is missing non-empty {key}")
-    return value.strip()
-
-
-def _optional_string(item: dict[str, object], key: str, index: int) -> str | None:
-    value = item.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise SystemExit(f"font-source/font-sources.toml: fonts[{index}].{key} must be a non-empty string")
-    return value.strip()
-
-
-def read_sources(path: Path) -> list[FontSource]:
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise SystemExit(f"failed to read {path}: {exc}") from exc
-
-    unknown_root = sorted(set(data) - {"schema", "fonts"})
-    if unknown_root:
-        raise SystemExit(f"{path}: unknown top-level keys: {', '.join(unknown_root)}")
-    if data.get("schema") != 1:
-        raise SystemExit(f"{path}: unsupported or missing schema (expected 1)")
-
-    raw_fonts = data.get("fonts")
-    if not isinstance(raw_fonts, list) or not raw_fonts:
-        raise SystemExit(f"{path}: expected one or more [[fonts]] entries")
-
-    sources: list[FontSource] = []
-    allowed = {
-        "file",
-        "variant",
-        "acquisition",
-        "source_location",
-        "license",
-    }
-    for index, item in enumerate(raw_fonts, 1):
-        if not isinstance(item, dict):
-            raise SystemExit(f"{path}: fonts[{index}] must be a table")
-        unknown = sorted(set(item) - allowed)
-        if unknown:
-            raise SystemExit(f"{path}: fonts[{index}] has unknown keys: {', '.join(unknown)}")
-
-        variant = _optional_string(item, "variant", index) or "all"
-        acquisition = _required_string(item, "acquisition", index)
-        if variant not in VALID_VARIANTS:
-            raise SystemExit(f"{path}: fonts[{index}].variant has invalid value {variant!r}")
-        if acquisition not in VALID_ACQUISITIONS:
-            raise SystemExit(f"{path}: fonts[{index}].acquisition has invalid value {acquisition!r}")
-        license_url = _optional_string(item, "license", index)
-        if license_url is not None:
-            try:
-                _validate_license_url(license_url)
-            except ValueError as exc:
-                raise SystemExit(f"{path}: fonts[{index}].license: {exc}") from exc
-
-        sources.append(
-            FontSource(
-                file=_required_string(item, "file", index),
-                variant=variant,
-                acquisition=acquisition,
-                source_location=_required_string(item, "source_location", index),
-                license=license_url,
-            )
-        )
-    return sources
-
-
-def select_sources(sources: list[FontSource], variant: str) -> list[FontSource]:
-    selected = [source for source in sources if source.variant in {"all", variant}]
-    by_file: dict[str, FontSource] = {}
-    for source in selected:
-        if source.file in by_file:
-            raise SystemExit(f"duplicate selected source for {source.file} ({variant})")
-        by_file[source.file] = source
-    return list(by_file.values())
 
 
 def fetch(url: str, attempts: int = 3) -> bytes:
@@ -125,7 +31,7 @@ def fetch(url: str, attempts: int = 3) -> bytes:
             last = exc
             if attempt + 1 < attempts:
                 time.sleep(2 ** attempt)
-    raise RuntimeError(f"failed to download {url}: {last}")
+    raise RuntimeError(f"failed to download from {urllib.parse.urlsplit(url).hostname}: {type(last).__name__}")
 
 
 def resolve_and_load(source: FontSource) -> tuple[bytes, str]:
@@ -139,15 +45,9 @@ def resolve_and_load(source: FontSource) -> tuple[bytes, str]:
     css = fetch(source.source_location).decode("utf-8", errors="replace")
     matches = re.findall(r"https://[^)\s]+\.ttf", css)
     if not matches:
-        raise RuntimeError(f"no TTF URL found in Google Fonts CSS: {source.source_location}")
+        raise RuntimeError(f"no TTF URL found in Google Fonts CSS for {source.file}")
     resolved = matches[0]
     return fetch(resolved), resolved
-
-
-def _validate_license_url(url: str) -> None:
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise ValueError(f"license must be an HTTPS URL, got {url!r}")
 
 
 def license_filename(font_file: str) -> str:
@@ -171,72 +71,158 @@ def review_status(source: FontSource) -> str:
     return "ok" if source.license is not None else "review-required:license"
 
 
+MANIFEST = "font-manifest.tsv"
+HEADER = ["file", "variant", "source_location", "resolved_location", "sha256", "size",
+          "license", "review_status", "source_sha256", "source_size",
+          "processors", "processing_config_sha256"]
+
+
+def digest(data: bytes) -> tuple[str, str]:
+    return hashlib.sha256(data).hexdigest(), str(len(data))
+
+
+def check_manifest(fonts: Path, licenses: Path, plan: Plan, variant: str) -> None:
+    expected = {source.file: (source, steps) for source, steps in plan}
+    if set(expected) != {p.name for p in fonts.iterdir()}:
+        raise ValueError("font directory differs from selected sources")
+    if (licenses / MANIFEST).is_symlink():
+        raise ValueError("linked manifest")
+    with (licenses / MANIFEST).open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t", strict=True)
+        if reader.fieldnames != HEADER:
+            raise ValueError("invalid manifest header")
+        for row in reader:
+            name = row["file"]
+            if name not in expected or None in row or None in row.values():
+                raise ValueError(f"unexpected, incomplete or duplicate manifest entry: {name}")
+            source, steps = expected.pop(name)
+            path = fonts / name
+            if not path.is_file() or path.is_symlink() or not path.stat().st_size:
+                raise ValueError(f"invalid font file: {name}")
+            final = digest(path.read_bytes())
+            raw = row["source_sha256"], row["source_size"]
+            if not re.fullmatch("[0-9a-f]{64}", raw[0]) or not re.fullmatch("[1-9][0-9]*", raw[1]):
+                raise ValueError(f"invalid source digest or size: {name}")
+            if source.acquisition == "local" and raw != digest((ROOT / source.source_location).read_bytes()):
+                raise ValueError(f"local source mismatch: {name}")
+            if not steps and raw != final:
+                raise ValueError(f"pass-through mismatch: {name}")
+            if source.acquisition == "google-css":
+                resolved = row["resolved_location"]
+                if not re.fullmatch(r"https://[^\s)]+\.ttf", resolved):
+                    raise ValueError(f"invalid resolved location: {name}")
+            else:
+                resolved = source.source_location
+            values = [name, variant, source.source_location, resolved, *final,
+                      source.license or "REVIEW_REQUIRED", review_status(source), *raw, *trace(steps)]
+            for key, value in zip(HEADER, values, strict=True):
+                if row[key] != value:
+                    raise ValueError(f"manifest {key} mismatch: {name}")
+            if source.license:
+                text = licenses / license_filename(name)
+                if not text.is_file() or text.is_symlink() or not text.stat().st_size:
+                    raise ValueError(f"missing or empty license: {text.name}")
+    if expected:
+        raise ValueError(f"missing manifest entries: {sorted(expected)}")
+
+
+def check_outputs(sources: list[FontSource], selected: list[FontSource],
+                  fonts: Path, licenses: Path) -> set[str]:
+    """Reject overlapping trees before creating directories or cleaning old files."""
+    if fonts.is_relative_to(licenses) or licenses.is_relative_to(fonts):
+        raise ValueError("font and license outputs must be separate")
+    protected = set()
+    local = [s for s in sources if s.acquisition == "local"]
+    for source in local:
+        asset = ROOT / source.source_location
+        if source in selected and not asset.is_file():
+            raise ValueError(f"missing local source {asset}")
+        for path in (asset.absolute(), asset.resolve()):
+            if path.is_relative_to(licenses):
+                raise ValueError(f"licenses overlap local source {asset}")
+            if path.is_relative_to(fonts):
+                if (source not in selected or source.processors or path != fonts / source.file
+                        or asset.is_symlink()):
+                    raise ValueError(f"font output overlaps local source {asset}")
+                protected.add(source.file)
+    for folder in (fonts, licenses):
+        if not folder.exists():
+            continue
+        for path in folder.iterdir():
+            if path.is_symlink() or not path.is_file() or path.stat().st_nlink > 1:
+                raise ValueError(f"unexpected output directory, link or alias: {path}")
+    return protected
+
+
+def publish(staged: Path, output: Path, skip: set[str]) -> None:
+    for old in output.iterdir():
+        if old.is_file() and not (staged / old.name).exists():
+            old.unlink()
+    for new in staged.iterdir():
+        if new.name not in skip:
+            os.replace(new, output / new.name)
+
+
+def prepare(args) -> None:
+    sources = read_sources(args.sources)
+    plan = make_plan(args.sources, args.variant, sources)
+    if not plan:
+        raise ValueError(f"no sources for {args.variant}")
+    fonts, licenses = args.font_dir.resolve(), args.licenses_output.resolve()
+    protected = check_outputs(sources, [s for s, _ in plan], fonts, licenses)
+    fonts.mkdir(parents=True, exist_ok=True)
+    licenses.mkdir(parents=True, exist_ok=True)
+    with (tempfile.TemporaryDirectory(dir=fonts, prefix=".stage-") as font_tmp,
+          tempfile.TemporaryDirectory(dir=licenses, prefix=".stage-") as license_tmp):
+        staged, texts = Path(font_tmp), Path(license_tmp)
+        rows = []
+        cache = {}
+        for source, steps in plan:
+            print(f"Preparing {source.file}")
+            raw, resolved = resolve_and_load(source)
+            if not raw or raw.startswith(b"version https://git-lfs.github.com/spec/"):
+                raise ValueError(f"{source.file}: empty source or LFS pointer")
+            data, records = process_font(raw, source.file, steps, args.variant, args.env_dir)
+            (staged / source.file).write_bytes(data)
+            status = review_status(source)
+            if source.license:
+                write_license(source.file, source.license, texts, cache)
+            else:
+                warn(f"{source.file}: {status}. Add a reviewed license URL before a public release.")
+            rows.append([source.file, args.variant, source.source_location, resolved,
+                         *digest(data), source.license or "REVIEW_REQUIRED", status,
+                         *digest(raw), *trace([record.step for record in records])])
+
+        with (texts / MANIFEST).open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
+            writer.writerow(HEADER)
+            writer.writerows(rows)
+        try:
+            check_manifest(staged, texts, plan, args.variant)
+        except (ValueError, OSError, csv.Error) as exc:
+            raise RuntimeError(f"pre-publication validation failed: {exc}") from exc
+
+        # Individual replacements are atomic. Invalidate the old completion
+        # marker before touching any published file, then commit the TSV last.
+        manifest = licenses / MANIFEST
+        manifest.unlink(missing_ok=True)
+        publish(staged, fonts, protected)
+        publish(texts, licenses, {MANIFEST})
+        os.replace(texts / MANIFEST, manifest)
+    print(f"Prepared {len(rows)} fonts; manifest: {manifest}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Prepare UFS bundled fonts and build-specific license manifest")
     parser.add_argument("--variant", choices=["colrv1", "cbdt"], required=True)
     parser.add_argument("--sources", type=Path, default=DEFAULT_SOURCES)
     parser.add_argument("--font-dir", type=Path, default=ROOT / "module/system/fonts")
     parser.add_argument("--licenses-output", type=Path, default=ROOT / "module/META-INF/licenses")
-    args = parser.parse_args()
-
-    sources = select_sources(read_sources(args.sources), args.variant)
-    args.font_dir.mkdir(parents=True, exist_ok=True)
-    if args.licenses_output.exists():
-        for path in args.licenses_output.iterdir():
-            if path.is_file() or path.is_symlink():
-                path.unlink()
-    args.licenses_output.mkdir(parents=True, exist_ok=True)
-
-    expected = {source.file for source in sources}
-    for path in args.font_dir.iterdir():
-        if path.is_file() and path.name not in expected:
-            path.unlink()
-
-    manifest_rows = []
-    license_cache: dict[str, bytes] = {}
-    for source in sources:
-        print(f"Preparing {source.file} from {source.source_location}")
-        data, resolved = resolve_and_load(source)
-        target = args.font_dir / source.file
-        target.write_bytes(data)
-        sha256 = hashlib.sha256(data).hexdigest()
-        status = review_status(source)
-        if source.license is not None:
-            print(f"Preparing {license_filename(source.file)} from {source.license}")
-            write_license(source.file, source.license, args.licenses_output, license_cache)
-        else:
-            warn(f"{source.file}: {status}. Add a reviewed license URL before a public release.")
-        manifest_rows.append(
-            [
-                source.file,
-                args.variant,
-                source.source_location,
-                resolved,
-                sha256,
-                str(len(data)),
-                source.license or "REVIEW_REQUIRED",
-                status,
-            ]
-        )
-
-    manifest = args.licenses_output / "font-manifest.tsv"
-    with manifest.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
-        writer.writerow(
-            [
-                "file",
-                "variant",
-                "source_location",
-                "resolved_location",
-                "sha256",
-                "size",
-                "license",
-                "review_status",
-            ]
-        )
-        writer.writerows(manifest_rows)
-
-    print(f"Prepared {len(manifest_rows)} fonts; manifest: {manifest}")
+    parser.add_argument("--env-dir", type=Path)
+    try:
+        prepare(parser.parse_args())
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise SystemExit(f"font preparation failed: {exc}") from exc
 
 
 if __name__ == "__main__":

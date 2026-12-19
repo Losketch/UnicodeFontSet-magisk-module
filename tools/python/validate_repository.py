@@ -234,7 +234,7 @@ def check_font_fragment() -> None:
         fail("font-policy normal/terminal order must exactly match fonts_fragment.xml")
 
     local_fonts = {
-        path.name for path in (ROOT / "module/system/fonts").iterdir() if path.is_file()
+        path.name for path in (ROOT / "module/system/fonts").glob("*") if path.is_file()
     }
     classified = {font for _, font, _, _ in policy}
     unclassified_local = sorted(local_fonts - classified)
@@ -324,7 +324,8 @@ def check_font_sources() -> None:
         fail("font-source/licenses is obsolete; license texts are fetched from font-sources.toml URLs")
 
     sys.path.insert(0, str(ROOT / "tools/python"))
-    from prepare_fonts import read_sources, select_sources  # type: ignore
+    from font_modules import make_plan
+    from font_sources import read_sources
 
     try:
         rows = read_sources(source_path)
@@ -334,8 +335,13 @@ def check_font_sources() -> None:
     policy_fonts = {font for _, font, _, _ in parse_font_policy(ROOT / "module/config/font-policy.tsv")}
     licenses_warned: set[tuple[str, str]] = set()
     for row in rows:
-        if row.acquisition == "local" and not (ROOT / row.source_location).is_file():
-            fail(f"font-sources.toml: missing local source {row.source_location}")
+        if row.acquisition == "local":
+            asset = ROOT / row.source_location
+            if not asset.is_file():
+                fail(f"font-sources.toml: missing local source {asset}")
+            with asset.open("rb") as handle:
+                if handle.read(4) not in (b"OTTO", b"\x00\x01\x00\x00", b"true", b"ttcf"):
+                    fail(f"invalid font or unresolved LFS pointer: {asset}")
 
         if row.license is None:
             key = (row.file, row.variant)
@@ -345,7 +351,7 @@ def check_font_sources() -> None:
 
     for variant in ("colrv1", "cbdt"):
         try:
-            selected = select_sources(rows, variant)
+            selected = [source for source, _ in make_plan(source_path, variant, rows)]
         except SystemExit as exc:
             fail(str(exc))
         selected_set = {row.file for row in selected}
@@ -360,6 +366,8 @@ def check_runtime_line_endings() -> None:
     suffixes = {".sh", ".conf", ".tsv", ".toml", ".yml", ".yaml", ".py", ".rs", ".xml"}
     for root in roots:
         for path in root.rglob("*"):
+            if path.is_relative_to(ROOT / "font-source/modules"):
+                continue
             if path.is_file() and path.suffix.lower() in suffixes and b"\r\n" in path.read_bytes():
                 fail(f"runtime/build text file uses CRLF instead of LF: {path.relative_to(ROOT)}")
 

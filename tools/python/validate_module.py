@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from prepare_fonts import license_filename
+from font_modules import VARIANTS, make_plan
+from prepare_fonts import DEFAULT_SOURCES, check_manifest
 
 EXPECTED_ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 
@@ -97,43 +97,23 @@ def parse_policy_fonts(path: Path) -> set[str]:
 
 
 
-def validate_license_manifest(module: Path, packaged_fonts: set[str]) -> None:
-    licenses = module / "META-INF/licenses"
-    manifest = licenses / "font-manifest.tsv"
-    if not manifest.is_file():
-        error("missing META-INF/licenses/font-manifest.tsv")
-    seen: set[str] = set()
-    with manifest.open(encoding="utf-8", newline="") as handle:
-        rows = csv.DictReader(handle, delimiter="\t")
-        required = {"file", "sha256", "size", "license", "review_status"}
-        if not rows.fieldnames or not required <= set(rows.fieldnames):
-            error("invalid font-manifest.tsv header")
-        for row in rows:
-            name = row["file"]
-            if name in seen:
-                error(f"duplicate font-manifest.tsv entry: {name}")
-            seen.add(name)
-            font = module / "system/fonts" / name
-            if not font.is_file():
-                error(f"font-manifest.tsv references missing font: {name}")
-            data = font.read_bytes()
-            if hashlib.sha256(data).hexdigest() != row["sha256"]:
-                error(f"font-manifest.tsv SHA-256 mismatch: {name}")
-            if str(len(data)) != row["size"]:
-                error(f"font-manifest.tsv size mismatch: {name}")
-            license_url = row["license"]
-            if license_url != "REVIEW_REQUIRED":
-                license_file = license_filename(name)
-                if not (licenses / license_file).is_file():
-                    error(f"missing declared license file for {name}: {license_file}")
-            if row["review_status"] != "ok":
-                print(f"WARNING: license review pending for {name}: {row['review_status']}", file=sys.stderr)
-    if seen != packaged_fonts:
-        error("font-manifest.tsv does not exactly match packaged fonts")
+def validate_license_manifest(module: Path, variant: str, sources: Path = DEFAULT_SOURCES) -> None:
+    if variant not in VARIANTS:
+        error(f"unknown built variant: {variant}")
+    plan = make_plan(sources, variant)
+    try:
+        check_manifest(module / "system/fonts", module / "META-INF/licenses", plan, variant)
+    except (OSError, ValueError, csv.Error) as exc:
+        error(f"font-manifest.tsv: {exc}")
+    for source, _ in plan:
+        if not source.license:
+            print(f"WARNING: license review pending for {source.file}", file=sys.stderr)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--module", type=Path, default=Path("module"))
+    parser.add_argument("--sources", type=Path, default=DEFAULT_SOURCES)
     args = parser.parse_args()
     module = args.module.resolve()
 
@@ -163,8 +143,6 @@ def main() -> None:
     if stale_policy:
         error("font-policy.tsv references missing packaged fonts: " + ", ".join(stale_policy))
 
-    validate_license_manifest(module, packaged_fonts)
-
     prop = {}
     for raw in (module / "module.prop").read_text(encoding="utf-8").splitlines():
         if "=" in raw:
@@ -175,6 +153,8 @@ def main() -> None:
     for key in ("frameworkVersion", "unicodeVersion", "variant", "minApi"):
         if not prop.get(key):
             error(f"module.prop missing generated field: {key}")
+
+    validate_license_manifest(module, prop["variant"].lower(), args.sources)
 
     if (module / "config/whitelist.txt").exists():
         error("obsolete config/whitelist.txt must not be packaged")

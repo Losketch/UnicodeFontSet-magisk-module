@@ -1,4 +1,4 @@
-schema = 1
+schema = 2
 
 # Build-time font sources and license metadata.
 # `variant` defaults to "all".
@@ -8,7 +8,7 @@ schema = 1
 [[fonts]]
 file = "NotoSansSymbols-Regular-Subsetted.ttf"
 acquisition = "local"
-source_location = "module/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf"
+source_location = "font-source/assets/NotoSansSymbols-Regular-Subsetted.ttf"
 license = "https://raw.githubusercontent.com/notofonts/symbols/main/OFL.txt"
 
 [[fonts]]
@@ -20,8 +20,12 @@ license = "https://openfontlicense.org/documents/OFL.txt"
 [[fonts]]
 file = "UFSZeroExt.otf"
 acquisition = "local"
-source_location = "module/system/fonts/UFSZeroExt.otf"
+source_location = "font-source/assets/UFSZeroExt.otf"
 license = "https://raw.githubusercontent.com/spdx/license-list-data/main/text/OFL-1.1.txt"
+
+[[fonts.processors]]
+id = "fonttools-remove-overlaps"
+options = { backend = "pathops" }
 
 [[fonts]]
 file = "NotoEmoji-Regular.ttf"

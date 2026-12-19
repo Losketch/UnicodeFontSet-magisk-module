@@ -1,6 +1,8 @@
 
 build/
 target/
+/module/system/fonts/
+/module/META-INF/licenses/
 
 /documentation/*.*tf
 /sources/build

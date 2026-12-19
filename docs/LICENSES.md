@@ -67,3 +67,16 @@ module/META-INF/licenses/font-manifest.tsv
 ```
 
 manifest 记录本次构建实际使用的字体来源、解析后的下载地址、SHA-256、文件大小、许可证 URL 与审核状态。它是构建记录，不是字体 lockfile。
+
+## 预处理追踪
+
+TSV 前八列依次为 `file`、`variant`、`source_location`、`resolved_location`、`sha256`、`size`、`license`、`review_status`。其中 sha256 和 size 始终对应最终落盘字节。后四列如下。
+
+| 列 | 内容 |
+| --- | --- |
+| source_sha256 | 获取后、处理前原始字节的 SHA-256，小写十六进制 |
+| source_size | 原始字节数 |
+| processors | 按执行顺序以英文逗号连接 id@version，保留重复项，直通留空 |
+| processing_config_sha256 | 有序步骤数组的规范 JSON 的 UTF-8 字节摘要 |
+
+每步仅含 id、version、options，空参数写作 `{}`。用 `json.dumps(steps, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)` 序列化后算 SHA-256。空链对 `[]` 计算。该摘要仅标识配置，不包含脚本内容或耗时。验包重算成品和本地原件的摘要及大小，远端原件沿用获取记录，不重新联网。直通时原件和成品的摘要及大小必须一致。公开发布和 nightly 都保留 REVIEW_REQUIRED 门禁。
