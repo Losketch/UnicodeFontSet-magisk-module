@@ -55,13 +55,8 @@
         </font>
     </family>
     <family>
-        <font weight="400" style="normal" postScriptName="UnicodiaSesh">
-            UnicodiaSesh.ttf
-        </font>
-    </family>
-    <family>
-        <font weight="400" style="normal" postScriptName="NewGardiner">
-            NewGardiner.ttf
+        <font weight="400" style="normal" postScriptName="UFSEgyptian-Regular">
+            UFSEgyptian-Regular.ttf
         </font>
     </family>
     <family>
@@ -70,8 +65,8 @@
         </font>
     </family>
     <family>
-        <font weight="400" style="normal" postScriptName="SealSans-Regular">
-            SealSans-Regular.ttf
+        <font weight="400" style="normal" postScriptName="Sealie-NativeContour-Regular">
+            Sealie-Regular.ttf
         </font>
     </family>
     <family>

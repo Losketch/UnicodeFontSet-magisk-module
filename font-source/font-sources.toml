@@ -72,12 +72,6 @@ source_location = "https://github.com/MY1L/Unicode/releases/download/NotoUni7/No
 license = "https://openfontlicense.org/documents/OFL.txt"
 
 [[fonts]]
-file = "NewGardiner.ttf"
-acquisition = "direct"
-source_location = "https://github.com/Mercury13/unicodia/raw/main/Fonts/NewGardiner.ttf"
-license = "https://raw.githubusercontent.com/nederhof/newgardiner/main/fonts/OFL.txt"
-
-[[fonts]]
 file = "UnicodiaDaarage.otf"
 acquisition = "direct"
 source_location = "https://github.com/Mercury13/unicodia/raw/main/Fonts/UnicodiaDaarage.otf"
@@ -90,10 +84,14 @@ source_location = "https://github.com/Mercury13/unicodia/raw/main/Fonts/Unicodia
 license = "https://raw.githubusercontent.com/Mercury13/unicodia/main/Fonts/LICENSE-Funky"
 
 [[fonts]]
-file = "UnicodiaSesh.ttf"
+file = "UFSEgyptian-Regular.ttf"
 acquisition = "direct"
-source_location = "https://github.com/Mercury13/unicodia/raw/main/Fonts/UnicodiaSesh.ttf"
-license = "https://raw.githubusercontent.com/Mercury13/unicodia/main/Fonts/LICENSE-Sesh"
+source_location = "https://github.com/thesaurus-linguae-aegyptiae/unihieroglyphica/raw/main/font_files/UniHieroglyphica.ttf"
+license = "https://github.com/thesaurus-linguae-aegyptiae/unihieroglyphica/raw/main/OFL.txt"
+
+[[fonts.processors]]
+id = "unihiero-optimize"
+options = { simplify = 0.5 }
 
 [[fonts]]
 file = "PlangothicP1-Regular.otf"
@@ -114,10 +112,10 @@ source_location = "https://github.com/kreativekorp/open-relay/raw/master/Kreativ
 license = "https://raw.githubusercontent.com/kreativekorp/open-relay/master/KreativeSquare/OFL.txt"
 
 [[fonts]]
-file = "SealSans-Regular.ttf"
+file = "Sealie-Regular.ttf"
 acquisition = "direct"
-source_location = "https://github.com/Losketch/seal-sans/raw/main/SealSans-Regular_v1.ttf"
-license = "https://github.com/Losketch/seal-sans/raw/main/LICENSE"
+source_location = "https://github.com/Losketch/sealie/releases/latest/download/Sealie-NativeContour-Regular.ttf"
+license = "https://github.com/Losketch/sealie/raw/main/LICENSE-OFL.txt"
 
 [[fonts]]
 file = "LastResort-Regular.ttf"

@@ -1,0 +1,7 @@
+schema = 1
+id = "unihiero-optimize"
+version = "2.1.0"
+description = "Remove TrueType hints and simplify static glyphs with FontForge"
+runtime = "python"
+entrypoint = "run.py"
+timeout_seconds = 1800
